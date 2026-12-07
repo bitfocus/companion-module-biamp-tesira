@@ -1,4 +1,4 @@
-import { combineRgb } from '@companion-module/base'
+import { ButtonGraphicsDecorationType, combineRgb } from '@companion-module/base'
 import type { ModuleInstance } from './main.js'
 import { TESIRA_METER_SCALE } from './meter-scale.js'
 
@@ -212,11 +212,11 @@ function booleanStyleOverrides(style: Record<string, unknown> | undefined): any[
 }
 
 function convertPresetsForCompanion5(legacyPresets: Record<string, any>): {
-	structure: any[]
-	presets: Record<string, any>
+	structure: Parameters<ModuleInstance['setPresetDefinitions']>[0]
+	presets: Parameters<ModuleInstance['setPresetDefinitions']>[1]
 } {
 	const sections = new Map<string, string[]>()
-	const presets: Record<string, any> = {}
+	const presets: Parameters<ModuleInstance['setPresetDefinitions']>[1] = {}
 
 	for (const [id, legacy] of Object.entries(legacyPresets)) {
 		if (!legacy || legacy.type !== 'button') continue
@@ -261,7 +261,9 @@ function convertPresetsForCompanion5(legacyPresets: Record<string, any>): {
 		presets[id] = {
 			type: 'layered',
 			name: legacy.name,
-			canvas: { decoration: style.show_topbar ? 'topbar' : 'border' },
+			canvas: {
+				decoration: style.show_topbar ? ButtonGraphicsDecorationType.TopBar : ButtonGraphicsDecorationType.Border,
+			},
 			elements: [
 				{
 					id: 'tesira-background',

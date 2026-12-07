@@ -6,7 +6,7 @@ export interface LevelRange {
 export function parseRangeOverrides(raw: string): Map<string, LevelRange> {
 	const ranges = new Map<string, LevelRange>()
 
-	for (const entry of raw.split(',')) {
+	for (const entry of raw.split(/[,;\n]/)) {
 		const trimmed = entry.trim()
 		if (!trimmed) continue
 

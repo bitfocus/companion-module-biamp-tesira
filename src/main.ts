@@ -21,6 +21,7 @@ interface TrackedSubscription {
 	cmd: string
 	unsubCmd: string
 	roundNumericValues: boolean
+	isMeter?: boolean
 }
 
 interface PollCommand {
@@ -36,14 +37,8 @@ interface PollCommand {
 }
 
 interface PendingPoll {
-	command: string
-	variableId: string
-	roundNumericValues: boolean
-	rangeProbe?: {
-		instanceTag: string
-		bound: 'min' | 'max'
-		target: 'level' | 'meter' | 'generic'
-	}
+	command: PollCommand
+	finish: (result: 'reply' | 'cancelled' | 'timeout') => void
 }
 
 interface SubscribeRequest {
@@ -150,7 +145,7 @@ interface ModuleTypes extends InstanceTypes {
 
 export class ModuleInstance extends InstanceBase<ModuleTypes> {
 	config!: ModuleConfig
-	secrets: ModuleSecrets = { loginPassword: '' }
+	secrets?: ModuleSecrets
 	isReady = false
 	lastError = 'Not connected'
 	lastCommand = ''
@@ -167,8 +162,7 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 	private pollLogin = newLoginState()
 	private pollTimer: NodeJS.Timeout | undefined
 	private levelHoldTimer: NodeJS.Timeout | undefined
-	private pollQueue: PendingPoll[] = []
-	private pollDrainResolver: (() => void) | undefined
+	private pendingPoll: PendingPoll | undefined
 	private pollingInProgress = false
 	private pollingRerunRequested = false
 	private readonly pollTimeoutMs = 5000
@@ -192,7 +186,7 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 
 	async init(config: ModuleConfig, _isFirstInit: boolean, secrets: ModuleSecrets): Promise<void> {
 		this.config = config
-		this.secrets = secrets ?? { loginPassword: '' }
+		this.secrets = secrets
 		this.syncStartupSubscriptions()
 		this.refreshVariableDefinitions()
 		this.updateVariables()
@@ -203,12 +197,12 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 	}
 
 	async destroy(): Promise<void> {
-		await this.closeConnections()
+		this.closeConnections()
 	}
 
 	async configUpdated(config: ModuleConfig, secrets: ModuleSecrets): Promise<void> {
 		this.config = config
-		this.secrets = secrets ?? { loginPassword: '' }
+		this.secrets = secrets
 		this.syncStartupSubscriptions()
 		this.updateActions()
 		this.updateFeedbacks()
@@ -396,7 +390,7 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 	}
 
 	async restartConnections(): Promise<void> {
-		await this.closeConnections()
+		this.closeConnections()
 
 		if (!this.config.host?.trim()) {
 			this.isReady = false
@@ -431,7 +425,7 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 		this.initPollingSocket()
 	}
 
-	async closeConnections(): Promise<void> {
+	private closeConnections(): void {
 		this.stopPollingTimer()
 		if (this.levelHoldTimer) {
 			clearInterval(this.levelHoldTimer)
@@ -452,14 +446,8 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 		}
 
 		this.commandReady = false
-		this.pollingReady = false
+		this.stopPollingSession()
 		this.isReady = false
-
-		this.pollQueue = []
-		if (this.pollDrainResolver) {
-			this.pollDrainResolver()
-			this.pollDrainResolver = undefined
-		}
 	}
 
 	sendCommand(command: string): boolean {
@@ -493,6 +481,7 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 		},
 	): void {
 		if (!command || !variableName) throw new Error('Polling command and variable name are required')
+		if (/[\r\n]/.test(command)) throw new Error('Each polling entry must contain one Tesira command')
 		const variableId = sanitizeVariableId(variableName)
 		this.ensureVariable(variableName)
 		this.trackedPolling.set(variableId, {
@@ -554,7 +543,7 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 
 		this.queueRangeProbeForInstance(
 			request.instanceTag.trim(),
-			inferRangeProbeTarget(request.instanceTag, request.attribute),
+			request.kind ?? inferRangeProbeTarget(request.instanceTag, request.attribute),
 		)
 
 		if (request.getInitial) {
@@ -621,10 +610,12 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 			this.levelVariableInstanceTags.set(variableId, request.instanceTag.trim())
 			this.ensureVariable(`${variableId}_scaled`)
 		}
+		if (request.kind === 'meter') this.levelVariableInstanceTags.delete(variableId)
 		this.trackedSubscriptions.set(variableId, {
 			cmd,
 			unsubCmd,
 			roundNumericValues: request.roundNumericValues,
+			isMeter: request.kind === 'meter',
 		})
 	}
 
@@ -684,6 +675,7 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 			this.log('debug', `Tesira command socket: ${String(status)} ${String(message)}`)
 			const detail = typeof message === 'string' ? message : undefined
 			if (status === InstanceStatus.Ok) {
+				receiveBuffer = ''
 				this.commandLogin = newLoginState()
 				this.syncConnectionStatus(InstanceStatus.Connecting, 'Waiting for command socket login')
 			} else if (status === InstanceStatus.Connecting) {
@@ -732,6 +724,12 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 		})
 	}
 
+	private stopPollingSession(): void {
+		this.pollingReady = false
+		this.stopPollingTimer()
+		this.pendingPoll?.finish('cancelled')
+	}
+
 	private initPollingSocket(): void {
 		let receiveBuffer = ''
 
@@ -742,21 +740,20 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 			this.log('debug', `Tesira polling socket: ${String(status)} ${String(message)}`)
 			const detail = typeof message === 'string' ? message : undefined
 			if (status === InstanceStatus.Ok) {
+				receiveBuffer = ''
 				this.pollLogin = newLoginState()
 				this.syncConnectionStatus(
 					this.commandReady ? InstanceStatus.UnknownWarning : InstanceStatus.Connecting,
 					'Waiting for polling socket login',
 				)
 			} else if (status === InstanceStatus.Connecting) {
-				this.pollingReady = false
-				this.stopPollingTimer()
+				this.stopPollingSession()
 				this.syncConnectionStatus(
 					this.commandReady ? InstanceStatus.UnknownWarning : InstanceStatus.Connecting,
 					detail ?? 'Polling socket reconnecting',
 				)
 			} else if (status === InstanceStatus.Disconnected || status === InstanceStatus.UnknownError) {
-				this.pollingReady = false
-				this.stopPollingTimer()
+				this.stopPollingSession()
 				this.syncConnectionStatus(
 					this.commandReady ? InstanceStatus.UnknownWarning : InstanceStatus.ConnectionFailure,
 					detail ?? 'Polling socket disconnected',
@@ -766,8 +763,7 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 
 		this.pollSocket.on('error', (error: Error) => {
 			this.lastError = `Polling socket: ${error.message}`
-			this.pollingReady = false
-			this.stopPollingTimer()
+			this.stopPollingSession()
 			this.log('warn', `Tesira polling socket error: ${error.message}`)
 			this.syncConnectionStatus(
 				this.commandReady ? InstanceStatus.UnknownWarning : InstanceStatus.ConnectionFailure,
@@ -776,8 +772,7 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 		})
 
 		this.pollSocket.on('connect', () => {
-			this.pollingReady = false
-			this.stopPollingTimer()
+			this.stopPollingSession()
 			this.syncConnectionStatus(
 				this.commandReady ? InstanceStatus.UnknownWarning : InstanceStatus.Connecting,
 				'Waiting for polling socket login',
@@ -786,8 +781,7 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 
 		this.pollSocket.on('end', () => {
 			this.lastError = 'Polling socket disconnected'
-			this.pollingReady = false
-			this.stopPollingTimer()
+			this.stopPollingSession()
 			this.syncConnectionStatus(
 				this.commandReady ? InstanceStatus.UnknownWarning : InstanceStatus.Disconnected,
 				this.lastError,
@@ -847,7 +841,7 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 			return remaining
 		}
 
-		const password = this.secrets.loginPassword ?? ''
+		const password = this.secrets?.loginPassword ?? 'default'
 		this.lastCommand = 'login password'
 		this.log('debug', `Sent Tesira ${socketName} socket login password`)
 		void socket.send(`${password}\n`)
@@ -911,24 +905,19 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 			return
 		}
 
-		if (this.pollQueue.length === 0) return
+		const pending = this.pendingPoll
+		if (!pending) return
 
 		if (line.startsWith('-ERR')) {
-			const pending = this.pollQueue.shift()
-			this.lastError = pending ? `${pending.variableId}: ${line}` : line
-			if (this.config.logResponses && pending) {
-				this.log('debug', `Tesira poll error for ${pending.command}: ${line}`)
-			}
-			if (this.pollQueue.length === 0 && this.pollDrainResolver) this.pollDrainResolver()
+			const { command, variableId } = pending.command
+			this.lastError = `${variableId}: ${line}`
+			if (this.config.logResponses) this.log('debug', `Tesira poll error for ${command}: ${line}`)
 			this.updateVariables()
-			return
+			pending.finish('reply')
+		} else if (line === '+OK' || line.startsWith('+OK ')) {
+			this.parseOkValue(line, pending.command)
+			pending.finish('reply')
 		}
-
-		const pending = this.pollQueue.shift()
-		if (!pending) return
-		this.parseOkValue(line, pending)
-
-		if (this.pollQueue.length === 0 && this.pollDrainResolver) this.pollDrainResolver()
 	}
 
 	private parseSubscriptionResponse(line: string): void {
@@ -960,7 +949,7 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 		}
 	}
 
-	private parseOkValue(line: string, pending: PendingPoll | undefined): void {
+	private parseOkValue(line: string, pending: PollCommand | undefined): void {
 		const match = line.match(/^\+OK\s+"(?:value|list)":(.*)$/)
 		if (!match) return
 		const tokens = parseTesiraTokens(match[1])
@@ -1040,14 +1029,16 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 			this.dynamicVariableValues.set(indexedId, token)
 		})
 		const firstToken = normalizedTokens[0]
-		if (firstToken !== undefined && /(?:^|_)meter(?:_|$)/i.test(sourceName)) {
+		const levelInstanceTag = this.levelVariableInstanceTags.get(variableId)
+		const isMeter =
+			this.trackedSubscriptions?.get(variableId)?.isMeter ||
+			(!levelInstanceTag && /(?:^|_)meter(?:_|$)/i.test(sourceName))
+		if (firstToken !== undefined && isMeter) {
 			const scaledName = `${sourceName}_scaled`
 			const scaledId = sanitizeVariableId(scaledName)
 			this.ensureVariable(scaledName)
 			this.dynamicVariableValues.set(scaledId, String(scaleTesiraMeterValue(firstToken)))
-		}
-		const levelInstanceTag = this.levelVariableInstanceTags.get(variableId)
-		if (firstToken !== undefined && levelInstanceTag) {
+		} else if (firstToken !== undefined && levelInstanceTag) {
 			this.storeScaledLevelValue(variableId, levelInstanceTag, firstToken)
 		}
 		if (firstToken !== undefined && Number.isFinite(Number.parseFloat(firstToken))) {
@@ -1179,44 +1170,53 @@ export class ModuleInstance extends InstanceBase<ModuleTypes> {
 		if (tags.length > 0 || meterTags.length > 0) void this.doPolling()
 	}
 
+	private async poll(socket: TelnetHelper, command: PollCommand): Promise<'reply' | 'cancelled' | 'timeout'> {
+		return new Promise((resolve) => {
+			const pending: PendingPoll = {
+				command,
+				finish: (result) => {
+					clearTimeout(timeout)
+					if (this.pendingPoll === pending) this.pendingPoll = undefined
+					resolve(result)
+				},
+			}
+			const timeout = setTimeout(() => pending.finish('timeout'), this.pollTimeoutMs)
+			this.pendingPoll = pending
+			if (!socket.send(`${command.command}\n`)) pending.finish('cancelled')
+		})
+	}
+
 	private async doPolling(): Promise<void> {
 		if (this.pollingInProgress) {
 			this.pollingRerunRequested = true
 			return
 		}
-		if (!this.pollSocket?.isConnected || !this.pollingReady) return
-		if (this.trackedPolling.size === 0) return
+		const socket = this.pollSocket
+		if (!socket?.isConnected || !this.pollingReady || this.trackedPolling.size === 0) return
 
 		this.pollingInProgress = true
-		const sentRunOnceIds = new Set<string>()
 		try {
-			for (const [variableId, pollCommand] of Array.from(this.trackedPolling.entries())) {
-				this.pollQueue.push({
-					command: pollCommand.command,
-					variableId,
-					roundNumericValues: pollCommand.roundNumericValues,
-					rangeProbe: pollCommand.rangeProbe,
-				})
-				if (pollCommand.runOnce) sentRunOnceIds.add(variableId)
-				void this.pollSocket.send(`${pollCommand.command}\n`)
-			}
+			for (const command of [...this.trackedPolling.values()]) {
+				if (this.pollSocket !== socket || !this.pollingReady) break
+				const { variableId, runOnce } = command
+				if (this.trackedPolling.get(variableId) !== command) continue
 
-			let timeoutHandle: NodeJS.Timeout | undefined
-			await Promise.race([
-				new Promise<void>((resolve) => {
-					this.pollDrainResolver = resolve
-				}),
-				new Promise<void>((resolve) => {
-					timeoutHandle = setTimeout(resolve, this.pollTimeoutMs)
-				}),
-			])
-			if (timeoutHandle) clearTimeout(timeoutHandle)
-			this.pollDrainResolver = undefined
-			this.pollQueue = []
-
-			for (const variableId of sentRunOnceIds) {
-				const pollCommand = this.trackedPolling.get(variableId)
-				if (pollCommand?.runOnce) this.trackedPolling.delete(variableId)
+				const result = await this.poll(socket, command)
+				if (result === 'cancelled' || this.pollSocket !== socket) break
+				if (this.trackedPolling.get(variableId) === command && (runOnce || result === 'timeout')) {
+					this.trackedPolling.delete(variableId)
+					// Give other variables a turn before retrying a recurring query that timed out.
+					if (!runOnce) this.trackedPolling.set(variableId, command)
+				}
+				if (result === 'timeout') {
+					// Tesira replies carry no request id. A new connection cannot receive the old reply.
+					this.lastError = `Tesira polling timed out for ${variableId}`
+					this.stopPollingSession()
+					socket.destroy()
+					this.syncConnectionStatus(InstanceStatus.ConnectionFailure, this.lastError)
+					this.initPollingSocket()
+					break
+				}
 			}
 		} finally {
 			this.pollingInProgress = false

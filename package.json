@@ -1,6 +1,6 @@
 {
 	"name": "companion-module-biamp-tesira",
-	"version": "4.0.1",
+	"version": "4.0.2",
 	"main": "dist/main.js",
 	"type": "module",
 	"scripts": {
@@ -20,7 +20,7 @@
 		"url": "git+https://github.com/bitfocus/companion-module-biamp-tesira.git"
 	},
 	"engines": {
-		"node": "^22.20",
+		"node": "^26",
 		"yarn": "^4"
 	},
 	"dependencies": {
@@ -28,14 +28,14 @@
 		"companion-module-utils": "^0.5.0"
 	},
 	"devDependencies": {
-		"@companion-module/tools": "3.1.0",
-		"@types/node": "^22.19.3",
+		"@companion-module/tools": "3.1.1",
+		"@types/node": "^26.6.4",
 		"eslint": "^10.2.0",
 		"husky": "^9.1.7",
 		"lint-staged": "^16.2.7",
 		"prettier": "^3.7.4",
 		"rimraf": "^6.1.2",
-		"typescript": "~5.9.3",
+		"typescript": "~6.0.3",
 		"typescript-eslint": "^8.51.0"
 	},
 	"prettier": "@companion-module/tools/.prettierrc.json",

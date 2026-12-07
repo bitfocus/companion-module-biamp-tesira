@@ -45,7 +45,7 @@ Tesira Software calls these `Instance ID's`, however the Tesira Text Protocol ca
 
 #### Upgrading from module 3.x
 
-Module 4.x requires Companion 5 because it uses module API 2 and native layered gauges. Keep module 3.1.0 installed when the host must remain on Companion 4.
+Module 4.0.2 requires a Companion 5 build with the Node 26 runtime and module API 2.1. Keep module 3.1.0 installed when the host must remain on Companion 4.
 
 After upgrading to module 4.x, re-add meter and rotary presets to receive their native gauge layers and normalized gauge-variable sources. Existing placed buttons keep their stored Companion 4 definitions; importing them remains supported, but they are not rewritten automatically.
 

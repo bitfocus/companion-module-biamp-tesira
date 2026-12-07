@@ -1,6 +1,15 @@
-import { combineRgb, type CompanionFeedbackContext } from '@companion-module/base'
+import {
+	combineRgb,
+	type CompanionAdvancedFeedbackDefinition,
+	type CompanionAdvancedFeedbackResult,
+	type CompanionBooleanFeedbackDefinition,
+	type CompanionFeedbackContext,
+	type CompanionFeedbackDefinitions,
+	type CompanionOptionValues,
+} from '@companion-module/base'
 import { graphics } from 'companion-module-utils'
 import type { ModuleInstance } from './main.js'
+import { readTextOption } from './protocol.js'
 
 type MeterMode = 'vertical-bottom-up' | 'vertical-top-down' | 'horizontal-left-right'
 
@@ -81,7 +90,9 @@ function inferAliasFromSource(
 	suffix: string,
 ): string | undefined {
 	if (typeof explicitInstanceTag === 'string' && explicitInstanceTag.trim()) {
-		return explicitInstanceTag.trim()
+		const tag = explicitInstanceTag.trim()
+		const aliases = self.getAliases()
+		return aliases.includes(tag) ? tag : (aliases.find((alias) => sanitizeAliasToken(alias) === tag) ?? tag)
 	}
 
 	const variableId = extractVariableId(source)
@@ -357,7 +368,16 @@ function buildUnifiedMeterBuffers(
 }
 
 export function UpdateFeedbacks(self: ModuleInstance): void {
-	const feedbacks: Record<string, any> = {
+	type MeterResult = Omit<CompanionAdvancedFeedbackResult, 'imageBuffer'> & { imageBuffer?: Uint8Array }
+	type MeterFeedback = Omit<
+		CompanionAdvancedFeedbackDefinition<CompanionOptionValues>,
+		'affectedProperties' | 'callback'
+	> & {
+		callback: (
+			...args: Parameters<CompanionAdvancedFeedbackDefinition<CompanionOptionValues>['callback']>
+		) => Promise<MeterResult>
+	}
+	const feedbacks: Record<string, CompanionBooleanFeedbackDefinition<CompanionOptionValues> | MeterFeedback> = {
 		connected: {
 			name: 'Connected to Tesira',
 			type: 'boolean',
@@ -410,7 +430,7 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 				const actual = await resolveNumber(context, feedback.options.source)
 				if (actual === undefined) return false
 				const expected = Number(feedback.options.expected ?? 0)
-				switch (String(feedback.options.comparator ?? 'gt')) {
+				switch (readTextOption(feedback.options.comparator, 'gt')) {
 					case 'eq':
 						return actual === expected
 					case 'ne':
@@ -468,13 +488,13 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 				},
 			],
 			callback: async (feedback, _context) => {
-				let source = String(feedback.options.source ?? '')
-				let expected = String(feedback.options.expected ?? '')
+				let source = readTextOption(feedback.options.source)
+				let expected = readTextOption(feedback.options.expected)
 				if (feedback.options.ignoreCase) {
 					source = source.toLowerCase()
 					expected = expected.toLowerCase()
 				}
-				switch (String(feedback.options.mode ?? 'contains')) {
+				switch (readTextOption(feedback.options.mode, 'contains')) {
 					case 'equals':
 						return source === expected
 					case 'startsWith':
@@ -512,10 +532,8 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 				},
 			],
 			callback: async (feedback, _context) => {
-				const source = String(feedback.options.source ?? '')
-					.trim()
-					.toLowerCase()
-				return source === String(feedback.options.mutedWhen ?? 'true').toLowerCase()
+				const source = readTextOption(feedback.options.source).trim().toLowerCase()
+				return source === readTextOption(feedback.options.mutedWhen, 'true').toLowerCase()
 			},
 		},
 		feature_state: {
@@ -1881,7 +1899,7 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 				},
 			],
 			callback: async (feedback, context) => {
-				const layout = String(feedback.options.layout ?? 'level_right_vu') as UnifiedMeterLayout
+				const layout = readTextOption(feedback.options.layout, 'level_right_vu') as UnifiedMeterLayout
 				const levelRange = resolveLevelRange(
 					self,
 					feedback.options.levelInstanceTag,
@@ -1990,27 +2008,31 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 		},
 	}
 
-	for (const feedback of Object.values(feedbacks)) {
-		if (feedback?.type !== 'advanced') continue
-		feedback.affectedProperties = ['imageBuffer']
-
-		const callback = feedback.callback
-		feedback.callback = async (event, context) => {
-			const result = await callback(event, context)
-			return {
-				...result,
-				imageBuffer:
-					typeof result.imageBuffer === 'string' || result.imageBuffer === undefined
-						? result.imageBuffer
-						: encodeImageBuffer(result.imageBuffer),
-				// companion-module-utils stores pixels as alpha followed by RGB bytes.
-				imageBufferEncoding: result.imageBufferEncoding ?? { pixelFormat: 'ARGB' },
-				imageBufferPosition:
-					result.imageBufferPosition ??
-					(event.image ? { x: 0, y: 0, width: event.image.width, height: event.image.height } : undefined),
-			}
+	const definitions: CompanionFeedbackDefinitions = {}
+	for (const [id, feedback] of Object.entries(feedbacks)) {
+		if (feedback.type !== 'advanced') {
+			definitions[id] = feedback
+			continue
 		}
+		const callback = feedback.callback
+		const definition: CompanionAdvancedFeedbackDefinition<CompanionOptionValues> = {
+			...feedback,
+			affectedProperties: ['imageBuffer'],
+			callback: async (event, context) => {
+				const result = await callback(event, context)
+				return {
+					...result,
+					imageBuffer: result.imageBuffer && encodeImageBuffer(result.imageBuffer),
+					// companion-module-utils stores pixels as alpha followed by RGB bytes.
+					imageBufferEncoding: result.imageBufferEncoding ?? { pixelFormat: 'ARGB' },
+					imageBufferPosition:
+						result.imageBufferPosition ??
+						(event.image ? { x: 0, y: 0, width: event.image.width, height: event.image.height } : undefined),
+				}
+			},
+		}
+		definitions[id] = definition
 	}
 
-	self.setFeedbackDefinitions(feedbacks)
+	self.setFeedbackDefinitions(definitions)
 }

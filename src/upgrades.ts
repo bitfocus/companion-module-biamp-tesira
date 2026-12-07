@@ -1,5 +1,6 @@
 import type {
 	CompanionMigrationAction,
+	CompanionMigrationFeedback,
 	CompanionMigrationOptionValues,
 	CompanionStaticUpgradeProps,
 	CompanionStaticUpgradeResult,
@@ -194,7 +195,39 @@ function upgradeV4SubscriptionTemplates(
 	}
 }
 
+const legacyMeterSources: Record<string, string | undefined> = {
+	vu_meter_vertical: 'meter',
+	vu_meter_left: 'meter',
+	vu_meter_right: 'meter',
+	level_meter_horizontal: 'level',
+}
+
+/** Restore range lookup for saved meters whose old source was a direct variable reference. */
+const upgradeLegacyMeterRange: CompanionStaticUpgradeScript<ModuleConfig, ModuleSecrets | undefined> = (
+	_context,
+	props,
+) => {
+	const updatedFeedbacks: CompanionMigrationFeedback[] = []
+	for (const feedback of props.feedbacks) {
+		const suffix = legacyMeterSources[feedback.feedbackId]
+		if (!suffix) continue
+		const tag = feedback.options.instanceTag
+		if (tag !== undefined && readPlainValue(tag)?.value !== '') continue
+		const source = readPlainValue(feedback.options.source)?.value
+		if (typeof source !== 'string') continue
+		const reference = source.trim().match(/^\$\([^)]+:([A-Za-z0-9_]+)\)$/)?.[1]
+		const ending = `_${suffix}_1`
+		if (!reference?.endsWith(ending)) continue
+		const alias = reference.slice(0, -ending.length)
+		if (!alias) continue
+		feedback.options.instanceTag = wrapValue(alias)
+		updatedFeedbacks.push(feedback)
+	}
+	return { updatedConfig: null, updatedActions: [], updatedFeedbacks }
+}
+
 export const UpgradeScripts: CompanionStaticUpgradeScript<ModuleConfig, ModuleSecrets | undefined>[] = [
 	upgradeV2ActionIds,
 	upgradeV4SubscriptionTemplates,
+	upgradeLegacyMeterRange,
 ]
