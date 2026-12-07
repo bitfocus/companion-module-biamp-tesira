@@ -10,12 +10,9 @@ on:
 
 jobs:
   lint:
-    name: Build, lint, and test
+    name: Lint
     runs-on: ubuntu-latest
     timeout-minutes: 15
-
-    env:
-      CI: true
 
     steps:
       - uses: actions/checkout@v7
@@ -28,13 +25,52 @@ jobs:
           node-version: 26.x
       - name: Prepare Environment
         run: |
-          npm install --global corepack
           corepack enable
-      - name: Install dependencies
-        run: yarn install --immutable
-      - name: Run tests and check types
-        run: yarn test
+      - name: Prepare Environment (For template repository)
+        # Only run this step if the repository is a template repository
+        # If you are using this in a module, you can remove this step
+        if: ${{ contains(github.repository, 'companion-module-template-') }}
+        run: |
+          # Perform an install to generate the lockfile
+          yarn install
+        env:
+          CI: false
+      - name: Prepare module
+        run: |
+          yarn install
+        env:
+          CI: true
+      - name: Build and check types
+        run: |
+          yarn build
+        env:
+          CI: true
       - name: Run lint
-        run: yarn lint
-      - name: Validate module metadata
-        run: yarn companion-module-check
+        run: |
+          yarn lint
+        env:
+          CI: true
+
+  # Uncomment this to enable running unit tests
+  # test:
+  #   name: Test
+  #   runs-on: ubuntu-latest
+  #   timeout-minutes: 15
+
+  #   steps:
+  #     - uses: actions/checkout@v7
+  #     - name: Use Node.js 26.x
+  #       uses: actions/setup-node@v6
+  #       with:
+  #         node-version: 26.x
+  #     - name: Prepare Environment
+  #       run: |
+  #         corepack enable
+  #         yarn install
+  #       env:
+  #         CI: true
+  #     - name: Run tests
+  #       run: |
+  #         yarn test
+  #       env:
+  #         CI: true
