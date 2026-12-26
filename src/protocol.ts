@@ -1,17 +1,24 @@
+export function readTextOption(value: unknown, fallback = ''): string {
+	if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value)
+	return fallback
+}
+
 export interface SubscriptionTemplate {
 	id: string
 	label: string
 	attribute: string
+	kind?: 'meter'
 	description: string
 }
 
 const makeId = (block: string, attribute: string): string =>
 	`${block.toLowerCase().replace(/[^a-z0-9]+/g, '_')}__${attribute.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`
 
-const makeTemplate = (block: string, attribute: string): SubscriptionTemplate => ({
+const makeTemplate = (block: string, attribute: string, kind?: 'meter'): SubscriptionTemplate => ({
 	id: makeId(block, attribute),
 	label: `${block}: ${attribute}`,
 	attribute,
+	kind,
 	description: `${block} subscription attribute from the Biamp Tesira subscription guide.`,
 })
 
@@ -88,8 +95,8 @@ export const SUBSCRIPTION_TEMPLATES: SubscriptionTemplate[] = [
 	makeTemplate('Signal Present Meter', 'allLevels'),
 	makeTemplate('Signal Present Meter', 'signalPresent'),
 	makeTemplate('Signal Present Meter', 'allSignalIndication'),
-	makeTemplate('Audio Meter (Peak & RMS)', 'level'),
-	makeTemplate('Audio Meter (Peak & RMS)', 'allLevels'),
+	makeTemplate('Audio Meter (Peak & RMS)', 'level', 'meter'),
+	makeTemplate('Audio Meter (Peak & RMS)', 'allLevels', 'meter'),
 	makeTemplate('Logic Meter', 'state'),
 	makeTemplate('Logic Meter', 'allStates'),
 ]
