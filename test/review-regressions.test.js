@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { once } from 'node:events'
+import { createServer } from 'node:net'
+import { setImmediate } from 'node:timers/promises'
 // eslint-disable-next-line n/no-unpublished-import -- tests exercise the compiled module output
 import { parseRangeOverrides } from '../dist/range-overrides.js'
 // eslint-disable-next-line n/no-unpublished-import -- tests exercise the compiled module output
@@ -8,6 +11,8 @@ import { detectLoginPrompt } from '../dist/login-prompt.js'
 import { UpgradeScripts } from '../dist/upgrades.js'
 // eslint-disable-next-line n/no-unpublished-import -- tests exercise the compiled module output
 import { formatConnectionStatus } from '../dist/connection-status.js'
+// eslint-disable-next-line n/no-unpublished-import -- tests exercise the compiled module output
+import { UpdateActions } from '../dist/actions.js'
 // eslint-disable-next-line n/no-unpublished-import -- tests exercise the compiled module output
 import { UpdateFeedbacks } from '../dist/feedbacks.js'
 // eslint-disable-next-line n/no-unpublished-import -- tests exercise the compiled module output
@@ -437,4 +442,139 @@ test('stops answering login prompts after the welcome banner and after a rejecte
 	assert.equal(sent.length, 3)
 	assert.equal(respond('Password: ', login), '')
 	assert.equal(sent.length, 3)
+})
+
+test(
+	'serializes polling and discards a timed-out session before issuing the next query',
+	{ timeout: 5000 },
+	async () => {
+		const requests = []
+		const clients = new Set()
+		let sessionCount = 0
+		const server = createServer((client) => {
+			clients.add(client)
+			client.on('error', () => undefined)
+			client.on('close', () => clients.delete(client))
+			const session = ++sessionCount
+			let buffer = ''
+			client.setEncoding('utf8')
+			client.write('Welcome to the Tesira Text Protocol Server\r\n')
+			client.on('data', (chunk) => {
+				buffer += chunk
+				const lines = buffer.split('\n')
+				buffer = lines.pop()
+				for (const line of lines) {
+					requests.push([session, line])
+					if (line === 'LEVEL get minLevel 1') {
+						client.write('unrelated text\r\n')
+					} else {
+						client.write('+OK "value":-6\r\n')
+					}
+				}
+			})
+		})
+		server.listen(0, '127.0.0.1')
+		await once(server, 'listening')
+
+		const instance = Object.assign(Object.create(ModuleInstance.prototype), {
+			config: { host: '127.0.0.1', port: server.address().port, pollingInterval: 1000 },
+			pollTimeoutMs: 100,
+			trackedPolling: new Map(),
+			ensureVariable: () => undefined,
+			syncConnectionStatus: () => undefined,
+			log: () => undefined,
+		})
+		const response = new Promise((resolve) => {
+			instance.parseOkValue = (line, command) => resolve([line, command.variableId])
+		})
+
+		try {
+			instance.addPollingCommand('LEVEL get minLevel 1', 'range', false, true)
+			instance.addPollingCommand('LEVEL get level 1', 'level', false, true)
+			instance.initPollingSocket()
+			// Bound the wait independently so cleanup also runs on a failing implementation.
+			const wait = AbortSignal.timeout(1500)
+			const cancelled = once(wait, 'abort').then(() => assert.fail('Timed out waiting for the level reply'))
+			assert.deepEqual(await Promise.race([response, cancelled]), ['+OK "value":-6', 'level'])
+			await setImmediate()
+			assert.deepEqual(requests, [
+				[1, 'LEVEL get minLevel 1'],
+				[2, 'LEVEL get level 1'],
+			])
+			assert.equal(instance.trackedPolling.size, 0)
+		} finally {
+			instance.closeConnections()
+			for (const client of clients) client.destroy()
+			await new Promise((resolve) => server.close(resolve))
+		}
+	},
+)
+
+test('retains semicolon and newline range overrides from v3', () => {
+	assert.deepEqual(
+		[...parseRangeOverrides('Lobby=-80:12;Podium=-40:0\r\nMix=-60:10')],
+		[
+			['Lobby', { min: -80, max: 12 }],
+			['Podium', { min: -40, max: 0 }],
+			['Mix', { min: -60, max: 10 }],
+		],
+	)
+})
+
+test('upgrades a legacy meter range source while preserving explicit and expression options', () => {
+	const legacy = {
+		feedbackId: 'level_meter_horizontal',
+		options: { source: v('$(tesira:Podium_Level_level_1)'), instanceTag: v('') },
+	}
+	const explicit = { ...legacy, options: { ...legacy.options, instanceTag: v('Other') } }
+	const expression = {
+		...legacy,
+		options: { ...legacy.options, instanceTag: { isExpression: true, value: '$(local:tag)' } },
+	}
+	const result = UpgradeScripts[2]({}, { actions: [], feedbacks: [legacy, explicit, expression] })
+	assert.deepEqual(result.updatedFeedbacks, [legacy])
+	assert.deepEqual(legacy.options.instanceTag, v('Podium_Level'))
+})
+
+test('uses Audio Meter template scaling for a block and variable with no meter in their names', async () => {
+	let actions
+	const polls = []
+	const instance = Object.assign(Object.create(ModuleInstance.prototype), {
+		config: {},
+		trackedSubscriptions: new Map(),
+		levelVariableInstanceTags: new Map([['lobby_db', 'OldLevelBlock']]),
+		dynamicVariableValues: new Map(),
+		ensureVariable: () => undefined,
+		updateVariables: () => undefined,
+		sendCommand: () => undefined,
+		addPollingCommand: (command) => polls.push(command),
+		doPolling: () => undefined,
+		setActionDefinitions: (definitions) => {
+			actions = definitions
+		},
+	})
+	UpdateActions(instance)
+	await actions.subscribe_helper.callback({
+		options: {
+			instanceTag: 'Lobby_AM',
+			templateId: 'audio_meter_peak_rms___level',
+			index1: '1',
+			variableName: 'lobby_db',
+			getInitial: true,
+		},
+	})
+	assert.deepEqual(polls, ['Lobby_AM get level 1'])
+	instance.storeValueTokens('lobby_db', ['-20'], false)
+	assert.equal(instance.dynamicVariableValues.get('lobby_db_scaled'), String(scaleTesiraMeterValue(-20)))
+})
+
+test('falls back to the factory password only when the configured secret is absent', () => {
+	const passwords = []
+	const socket = { isConnected: true, send: (password) => passwords.push(password) }
+	const state = () => ({ welcomed: false, prompts: { username: 0, password: 0 }, failed: false })
+	const instance = { log: () => undefined, updateVariables: () => undefined }
+	ModuleInstance.prototype.respondToLoginPrompt.call(instance, 'Password: ', socket, 'command', state())
+	instance.secrets = { loginPassword: '' }
+	ModuleInstance.prototype.respondToLoginPrompt.call(instance, 'Password: ', socket, 'command', state())
+	assert.deepEqual(passwords, ['default\n', '\n'])
 })

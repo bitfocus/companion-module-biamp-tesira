@@ -1,15 +1,10 @@
 {
-	"extends": "@companion-module/tools/tsconfig/node22/recommended-esm.json",
-	"include": ["src/**/*.ts", "src/**/*.d.ts"],
+	"extends": "@companion-module/tools/tsconfig/node26/recommended.json",
+	"include": ["src/**/*.ts"],
 	"exclude": ["node_modules/**", "src/**/*spec.ts", "src/**/__tests__/*", "src/**/__mocks__/*"],
 	"compilerOptions": {
-		"noImplicitAny": false,
 		"outDir": "./dist",
-		"baseUrl": "./",
-		"paths": {
-			"*": ["./node_modules/*"]
-		},
-		"module": "Node16",
-		"moduleResolution": "Node16"
+		"rootDir": "./src",
+		"verbatimModuleSyntax": true
 	}
 }

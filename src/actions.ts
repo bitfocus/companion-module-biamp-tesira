@@ -1,5 +1,6 @@
+import type { CompanionActionDefinitions } from '@companion-module/base'
 import type { ModuleInstance } from './main.js'
-import { SUBSCRIPTION_TEMPLATE_CHOICES, getTemplateById } from './protocol.js'
+import { SUBSCRIPTION_TEMPLATE_CHOICES, getTemplateById, readTextOption } from './protocol.js'
 
 function isBlank(value: unknown): boolean {
 	return typeof value !== 'string' || value.trim() === ''
@@ -32,7 +33,7 @@ const optionTooltips: Record<string, string> = {
 	intervalMs: 'Repeat interval in milliseconds for held level adjustments.',
 }
 
-function applyOptionTooltips(actions: Record<string, any>): void {
+function applyOptionTooltips(actions: CompanionActionDefinitions): void {
 	for (const action of Object.values(actions)) {
 		if (!action) continue
 		for (const option of action.options ?? []) {
@@ -45,7 +46,7 @@ function applyOptionTooltips(actions: Record<string, any>): void {
 }
 
 export function UpdateActions(self: ModuleInstance): void {
-	const actions: Record<string, any> = {
+	const actions: CompanionActionDefinitions = {
 		recall_preset: {
 			name: 'Recall preset',
 			options: [
@@ -58,7 +59,7 @@ export function UpdateActions(self: ModuleInstance): void {
 				},
 			],
 			callback: async (action) => {
-				const presetId = String(action.options.presetId ?? '').trim()
+				const presetId = readTextOption(action.options.presetId).trim()
 				if (!presetId) throw new Error('Preset ID is required')
 				self.sendCommand(`DEVICE recallPreset ${presetId}`)
 			},
@@ -96,9 +97,9 @@ export function UpdateActions(self: ModuleInstance): void {
 				},
 			],
 			callback: async (action) => {
-				const instanceTag = String(action.options.instanceTag ?? '').trim()
-				const channel = String(action.options.channel ?? '').trim()
-				const level = String(action.options.level ?? '').trim()
+				const instanceTag = readTextOption(action.options.instanceTag).trim()
+				const channel = readTextOption(action.options.channel).trim()
+				const level = readTextOption(action.options.level).trim()
 				self.sendCommand(buildCommandParts(instanceTag, 'set', 'level', channel, level))
 			},
 		},
@@ -138,11 +139,11 @@ export function UpdateActions(self: ModuleInstance): void {
 				},
 			],
 			callback: async (action) => {
-				const instanceTag = String(action.options.instanceTag ?? '').trim()
-				const channel = String(action.options.channel ?? '').trim()
-				const amount = String(action.options.amount ?? '').trim()
+				const instanceTag = readTextOption(action.options.instanceTag).trim()
+				const channel = readTextOption(action.options.channel).trim()
+				const amount = readTextOption(action.options.amount).trim()
 				self.sendCommand(
-					buildCommandParts(instanceTag, String(action.options.command ?? 'increment'), 'level', channel, amount),
+					buildCommandParts(instanceTag, readTextOption(action.options.command, 'increment'), 'level', channel, amount),
 				)
 			},
 		},
@@ -190,10 +191,10 @@ export function UpdateActions(self: ModuleInstance): void {
 				},
 			],
 			callback: async (action) => {
-				const instanceTag = String(action.options.instanceTag ?? '').trim()
-				const channel = String(action.options.channel ?? '').trim()
-				const amount = String(action.options.amount ?? '').trim()
-				const command = String(action.options.command ?? 'increment') === 'decrement' ? 'decrement' : 'increment'
+				const instanceTag = readTextOption(action.options.instanceTag).trim()
+				const channel = readTextOption(action.options.channel).trim()
+				const amount = readTextOption(action.options.amount).trim()
+				const command = readTextOption(action.options.command, 'increment') === 'decrement' ? 'decrement' : 'increment'
 				self.startLevelHold(instanceTag, channel, command, amount, Number(action.options.intervalMs ?? 150))
 			},
 		},
@@ -234,9 +235,9 @@ export function UpdateActions(self: ModuleInstance): void {
 				},
 			],
 			callback: async (action) => {
-				const instanceTag = String(action.options.instanceTag ?? '').trim()
-				const channel = String(action.options.channel ?? '').trim()
-				const state = String(action.options.state ?? 'toggle')
+				const instanceTag = readTextOption(action.options.instanceTag).trim()
+				const channel = readTextOption(action.options.channel).trim()
+				const state = readTextOption(action.options.state, 'toggle')
 				if (state === 'toggle') {
 					self.sendCommand(buildCommandParts(instanceTag, 'toggle', 'mute', channel))
 				} else {
@@ -270,9 +271,9 @@ export function UpdateActions(self: ModuleInstance): void {
 				},
 			],
 			callback: async (action) => {
-				const instanceTag = String(action.options.instanceTag ?? '').trim()
-				const output = String(action.options.output ?? '').trim()
-				const source = String(action.options.source ?? '').trim()
+				const instanceTag = readTextOption(action.options.instanceTag).trim()
+				const output = readTextOption(action.options.output).trim()
+				const source = readTextOption(action.options.source).trim()
 				if (!instanceTag || !output || !source) throw new Error('Instance tag, output, and source are required')
 				self.sendCommand(buildCommandParts(instanceTag, 'set', 'sourceSelection', output, source))
 			},
@@ -315,10 +316,10 @@ export function UpdateActions(self: ModuleInstance): void {
 				},
 			],
 			callback: async (action) => {
-				const instanceTag = String(action.options.instanceTag ?? '').trim()
-				const input = String(action.options.input ?? '').trim()
-				const output = String(action.options.output ?? '').trim()
-				const state = String(action.options.state ?? 'true')
+				const instanceTag = readTextOption(action.options.instanceTag).trim()
+				const input = readTextOption(action.options.input).trim()
+				const output = readTextOption(action.options.output).trim()
+				const state = readTextOption(action.options.state, 'true')
 				if (!instanceTag || !input || !output) throw new Error('Instance tag, input, and output are required')
 
 				if (state === 'toggle' || state === 'get') {
@@ -375,11 +376,11 @@ export function UpdateActions(self: ModuleInstance): void {
 				},
 			],
 			callback: async (action) => {
-				const instanceTag = String(action.options.instanceTag ?? '').trim()
-				const input = String(action.options.input ?? '').trim()
-				const output = String(action.options.output ?? '').trim()
-				const command = String(action.options.command ?? 'set')
-				const level = String(action.options.level ?? '').trim()
+				const instanceTag = readTextOption(action.options.instanceTag).trim()
+				const input = readTextOption(action.options.input).trim()
+				const output = readTextOption(action.options.output).trim()
+				const command = readTextOption(action.options.command, 'set')
+				const level = readTextOption(action.options.level).trim()
 				if (!instanceTag || !input || !output) throw new Error('Instance tag, input, and output are required')
 				if (command !== 'get' && !level) throw new Error('Level / amount is required')
 
@@ -448,12 +449,12 @@ export function UpdateActions(self: ModuleInstance): void {
 				},
 			],
 			callback: async (action) => {
-				const instanceTag = String(action.options.instanceTag ?? '').trim()
-				const attribute = String(action.options.attribute ?? '').trim()
-				const index1 = String(action.options.index1 ?? '').trim()
-				const index2 = String(action.options.index2 ?? '').trim()
-				const value = String(action.options.value ?? '').trim()
-				const command = String(action.options.command ?? 'get')
+				const instanceTag = readTextOption(action.options.instanceTag).trim()
+				const attribute = readTextOption(action.options.attribute).trim()
+				const index1 = readTextOption(action.options.index1).trim()
+				const index2 = readTextOption(action.options.index2).trim()
+				const value = readTextOption(action.options.value).trim()
+				const command = readTextOption(action.options.command, 'get')
 				const finalCommand = buildCommandParts(instanceTag, command, attribute, index1, index2, value)
 				self.sendCommand(finalCommand)
 			},
@@ -476,7 +477,7 @@ export function UpdateActions(self: ModuleInstance): void {
 				},
 			],
 			callback: async (action) => {
-				const command = String(action.options.command ?? '').trim()
+				const command = readTextOption(action.options.command).trim()
 				if (!command) throw new Error('Command cannot be empty')
 				self.trackRawSubscriptionCommand(command, Boolean(action.options.roundNumericSubscriptions))
 				self.sendCommand(command)
@@ -549,15 +550,15 @@ export function UpdateActions(self: ModuleInstance): void {
 				},
 			],
 			callback: async (action) => {
-				const instanceTag = String(action.options.instanceTag ?? '').trim()
-				const templateId = String(action.options.templateId ?? 'custom')
+				const instanceTag = readTextOption(action.options.instanceTag).trim()
+				const templateId = readTextOption(action.options.templateId, 'custom')
 				const template = getTemplateById(templateId)
-				const customAttribute = String(action.options.customAttribute ?? '').trim()
+				const customAttribute = readTextOption(action.options.customAttribute).trim()
 				const attribute = template?.attribute ?? customAttribute
-				const index1 = String(action.options.index1 ?? '').trim()
-				const index2 = String(action.options.index2 ?? '').trim()
-				const variableName = String(action.options.variableName ?? '').trim()
-				const resolvedRate = String(action.options.rate ?? '').trim()
+				const index1 = readTextOption(action.options.index1).trim()
+				const index2 = readTextOption(action.options.index2).trim()
+				const variableName = readTextOption(action.options.variableName).trim()
+				const resolvedRate = readTextOption(action.options.rate).trim()
 				const rate = resolvedRate || String(self.config.defaultSubscriptionRate ?? 500)
 				if (!instanceTag || !attribute || !variableName) {
 					throw new Error('Instance tag, attribute, and variable name are required')
@@ -571,6 +572,7 @@ export function UpdateActions(self: ModuleInstance): void {
 					rate,
 					roundNumericValues: Boolean(action.options.roundNumericValues),
 					getInitial: Boolean(action.options.getInitial),
+					kind: template?.kind,
 				})
 			},
 		},
@@ -613,11 +615,11 @@ export function UpdateActions(self: ModuleInstance): void {
 				},
 			],
 			callback: async (action) => {
-				const instanceTag = String(action.options.instanceTag ?? '').trim()
-				const attribute = String(action.options.attribute ?? '').trim()
-				const index1 = String(action.options.index1 ?? '').trim()
-				const index2 = String(action.options.index2 ?? '').trim()
-				const variableName = String(action.options.variableName ?? '').trim()
+				const instanceTag = readTextOption(action.options.instanceTag).trim()
+				const attribute = readTextOption(action.options.attribute).trim()
+				const index1 = readTextOption(action.options.index1).trim()
+				const index2 = readTextOption(action.options.index2).trim()
+				const variableName = readTextOption(action.options.variableName).trim()
 				if (!variableName) throw new Error('Variable name is required')
 				self.unsubscribeFromAttribute({ instanceTag, attribute, index1, index2, variableName })
 			},
@@ -646,8 +648,8 @@ export function UpdateActions(self: ModuleInstance): void {
 				},
 			],
 			callback: async (action) => {
-				const command = String(action.options.command ?? '').trim()
-				const variableName = String(action.options.variableName ?? '').trim()
+				const command = readTextOption(action.options.command).trim()
+				const variableName = readTextOption(action.options.variableName).trim()
 				self.addPollingCommand(command, variableName, Boolean(action.options.roundNumericValues), false)
 			},
 		},
@@ -675,8 +677,8 @@ export function UpdateActions(self: ModuleInstance): void {
 				},
 			],
 			callback: async (action) => {
-				const command = String(action.options.command ?? '').trim()
-				const variableName = String(action.options.variableName ?? '').trim()
+				const command = readTextOption(action.options.command).trim()
+				const variableName = readTextOption(action.options.variableName).trim()
 				self.addPollingCommand(command, variableName, Boolean(action.options.roundNumericValues), true)
 			},
 		},
@@ -691,7 +693,7 @@ export function UpdateActions(self: ModuleInstance): void {
 				},
 			],
 			callback: async (action) => {
-				self.removePollingCommand(String(action.options.variableName ?? '').trim())
+				self.removePollingCommand(readTextOption(action.options.variableName).trim())
 			},
 		},
 	}

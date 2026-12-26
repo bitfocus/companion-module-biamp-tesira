@@ -5,7 +5,7 @@
 	"name": "biamp-tesira",
 	"shortname": "tesira",
 	"description": "Control and meter Biamp Tesira systems over the Tesira Text Protocol",
-	"version": "0.0.0",
+	"version": "4.0.2",
 	"license": "MIT",
 	"repository": "git+https://github.com/bitfocus/companion-module-biamp-tesira.git",
 	"bugs": "https://github.com/bitfocus/companion-module-biamp-tesira/issues",
@@ -32,7 +32,7 @@
 		}
 	],
 	"runtime": {
-		"type": "node22",
+		"type": "node26",
 		"api": "nodejs-ipc",
 		"apiVersion": "0.0.0",
 		"entrypoint": "../dist/main.js"

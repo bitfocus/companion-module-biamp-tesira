@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.0.2
+
+- Use the Node 26 runtime in Companion, TypeScript and CI. Run the module tests before packaging and attach the validated archive to published GitHub releases.
+- Use the Tesira meter scale for Audio Meter templates regardless of the block name. Restore range inference for legacy single-source meter feedbacks, accept semicolon and newline range overrides, and use the documented default password when a saved secret is absent.
+- Send one polling query at a time and reopen the polling connection after a timeout so a late reply cannot update the wrong variable.
+
 ## 4.0.1 - 2026-10-20
 
 ### Fixed
