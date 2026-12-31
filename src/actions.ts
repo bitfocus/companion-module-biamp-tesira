@@ -284,9 +284,20 @@ export function UpdateActions(self: ModuleInstance): void {
 				{
 					id: 'instanceTag',
 					type: 'textinput',
-					label: 'Matrix mixer instance tag',
+					label: 'Mixer instance tag',
 					default: 'Mixer1',
 					useVariables: true,
+				},
+				{
+					id: 'mixerType',
+					type: 'dropdown',
+					label: 'Mixer block type',
+					tooltip: 'Must match the block in the Tesira design; the two mixers use different crosspoint attributes.',
+					default: 'matrix',
+					choices: [
+						{ id: 'matrix', label: 'Matrix Mixer (crosspointLevelState)' },
+						{ id: 'standard', label: 'Standard Mixer (crosspoint)' },
+					],
 				},
 				{
 					id: 'input',
@@ -322,10 +333,12 @@ export function UpdateActions(self: ModuleInstance): void {
 				const state = readTextOption(action.options.state, 'true')
 				if (!instanceTag || !input || !output) throw new Error('Instance tag, input, and output are required')
 
+				const attribute =
+					readTextOption(action.options.mixerType, 'matrix') === 'standard' ? 'crosspoint' : 'crosspointLevelState'
 				if (state === 'toggle' || state === 'get') {
-					self.sendCommand(buildCommandParts(instanceTag, state, 'crosspoint', input, output))
+					self.sendCommand(buildCommandParts(instanceTag, state, attribute, input, output))
 				} else {
-					self.sendCommand(buildCommandParts(instanceTag, 'set', 'crosspoint', input, output, state))
+					self.sendCommand(buildCommandParts(instanceTag, 'set', attribute, input, output, state))
 				}
 			},
 		},

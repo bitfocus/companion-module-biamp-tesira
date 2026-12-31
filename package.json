@@ -1,6 +1,6 @@
 {
 	"name": "companion-module-biamp-tesira",
-	"version": "4.0.2",
+	"version": "4.0.3",
 	"main": "dist/main.js",
 	"type": "module",
 	"scripts": {

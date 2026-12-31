@@ -79,6 +79,7 @@ export const SUBSCRIPTION_TEMPLATES: SubscriptionTemplate[] = [
 	makeTemplate('Source Selector', 'sourceLevel'),
 	makeTemplate('Source Selector', 'sourceSelection'),
 	makeTemplate('Matrix Mixer', 'crosspoint'),
+	makeTemplate('Matrix Mixer', 'crosspointLevelState'),
 	makeTemplate('Matrix Mixer', 'crosspoints'),
 	makeTemplate('Matrix Mixer', 'crosspointLevel'),
 	makeTemplate('Level', 'level'),

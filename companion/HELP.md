@@ -264,13 +264,12 @@ Routers are handled differently:
 
 #### Matrix mixer crosspoints
 
-Use `Matrix crosspoint on / off / toggle / query` to control standard matrix mixer routes.
+Use `Matrix crosspoint on / off / toggle / query` to control mixer routes. Set **Mixer block type** to match the block in your Tesira design, because the two mixers use different attributes. Buttons saved before v4.0.3 stay on **Standard Mixer**; change them to **Matrix Mixer** if they control a Matrix Mixer block.
 
 The generated Tesira Text Protocol command shape is:
 
-- `Mixer1 set crosspoint 1 1 true`
-- `Mixer1 toggle crosspoint 1 1`
-- `Mixer1 get crosspoint 1 1`
+- Matrix Mixer: `Mixer1 set crosspointLevelState 1 1 true`, `Mixer1 toggle crosspointLevelState 1 1`, `Mixer1 get crosspointLevelState 1 1`
+- Standard Mixer: `Mixer1 set crosspoint 1 1 true`, `Mixer1 toggle crosspoint 1 1`, `Mixer1 get crosspoint 1 1`
 
 Use `Matrix crosspoint level set / adjust / query` when the matrix block exposes crosspoint level control.
 
