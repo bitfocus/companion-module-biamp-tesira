@@ -226,8 +226,30 @@ const upgradeLegacyMeterRange: CompanionStaticUpgradeScript<ModuleConfig, Module
 	return { updatedConfig: null, updatedActions: [], updatedFeedbacks }
 }
 
+/**
+ * The crosspoint action always sent `crosspoint`, which only Standard Mixer blocks accept.
+ * Keep saved buttons sending what they sent before; new buttons default to Matrix Mixer.
+ */
+function upgradeCrosspointMixerType(
+	_context: CompanionUpgradeContext<ModuleConfig>,
+	props: CompanionStaticUpgradeProps<ModuleConfig, ModuleSecrets | undefined>,
+): CompanionStaticUpgradeResult<ModuleConfig, ModuleSecrets | undefined> {
+	const updatedActions = props.actions.filter(
+		(action) => action.actionId === 'matrix_crosspoint' && action.options.mixerType === undefined,
+	)
+	for (const action of updatedActions) action.options.mixerType = wrapValue('standard')
+
+	return {
+		updatedConfig: null,
+		updatedSecrets: null,
+		updatedActions,
+		updatedFeedbacks: [],
+	}
+}
+
 export const UpgradeScripts: CompanionStaticUpgradeScript<ModuleConfig, ModuleSecrets | undefined>[] = [
 	upgradeV2ActionIds,
 	upgradeV4SubscriptionTemplates,
 	upgradeLegacyMeterRange,
+	upgradeCrosspointMixerType,
 ]

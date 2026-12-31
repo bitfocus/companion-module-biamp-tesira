@@ -578,3 +578,36 @@ test('falls back to the factory password only when the configured secret is abse
 	ModuleInstance.prototype.respondToLoginPrompt.call(instance, 'Password: ', socket, 'command', state())
 	assert.deepEqual(passwords, ['default\n', '\n'])
 })
+
+test('uses the crosspoint attribute of the selected mixer block', async () => {
+	let actions
+	const sent = []
+	UpdateActions({ setActionDefinitions: (d) => (actions = d), sendCommand: (command) => sent.push(command) })
+	const action = actions.matrix_crosspoint
+	assert.equal(action.options.find(({ id }) => id === 'mixerType').default, 'matrix')
+
+	for (const mixerType of ['matrix', 'standard']) {
+		for (const state of ['true', 'false', 'toggle', 'get']) {
+			await action.callback({ options: { instanceTag: 'Mixer1', mixerType, input: '1', output: '2', state } })
+		}
+	}
+	assert.deepEqual(sent, [
+		'Mixer1 set crosspointLevelState 1 2 true',
+		'Mixer1 set crosspointLevelState 1 2 false',
+		'Mixer1 toggle crosspointLevelState 1 2',
+		'Mixer1 get crosspointLevelState 1 2',
+		'Mixer1 set crosspoint 1 2 true',
+		'Mixer1 set crosspoint 1 2 false',
+		'Mixer1 toggle crosspoint 1 2',
+		'Mixer1 get crosspoint 1 2',
+	])
+})
+
+test('keeps saved crosspoint buttons on the Standard Mixer attribute', () => {
+	const saved = { id: 'a', controlId: 'c', actionId: 'matrix_crosspoint', options: { state: v('toggle') } }
+	const chosen = { id: 'b', controlId: 'c', actionId: 'matrix_crosspoint', options: { mixerType: v('matrix') } }
+
+	assert.deepEqual(runUpgrades([saved, chosen]), [saved])
+	assert.deepEqual(saved.options.mixerType, v('standard'))
+	assert.deepEqual(chosen.options.mixerType, v('matrix'))
+})

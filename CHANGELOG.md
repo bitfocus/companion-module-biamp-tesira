@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.0.3
+
+- Matrix crosspoint on / off / toggle / query now works with Matrix Mixer blocks, which need the `crosspointLevelState` attribute. A new **Mixer block type** option selects Matrix Mixer or Standard Mixer. Existing buttons stay on Standard Mixer and keep sending the same command; change the option on buttons that control a Matrix Mixer (#61).
+- Added a Matrix Mixer `crosspointLevelState` subscription template.
+
 ## 4.0.2
 
 - Use the Node 26 runtime in Companion, TypeScript and CI. Run the module tests before packaging and attach the validated archive to published GitHub releases.

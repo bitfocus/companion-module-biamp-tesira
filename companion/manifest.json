@@ -5,7 +5,7 @@
 	"name": "biamp-tesira",
 	"shortname": "tesira",
 	"description": "Control and meter Biamp Tesira systems over the Tesira Text Protocol",
-	"version": "4.0.2",
+	"version": "4.0.3",
 	"license": "MIT",
 	"repository": "git+https://github.com/bitfocus/companion-module-biamp-tesira.git",
 	"bugs": "https://github.com/bitfocus/companion-module-biamp-tesira/issues",
